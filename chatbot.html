@@ -82,6 +82,9 @@ form{display:flex;gap:8px}
 input{flex:1;min-width:0;border:1.5px solid #cfdce4;border-radius:999px;padding:10px 16px;font:inherit;font-size:16px;outline:0}
 input:focus{border-color:var(--cor);box-shadow:0 0 0 3px #0b5d7a22}
 .send{border:0;background:var(--cor);color:#fff;border-radius:50%;width:44px;height:44px;font-size:18px;cursor:pointer}
+.chip.on{background:var(--cor);color:#fff}
+.aviso{padding:8px 10px;border-left:5px solid var(--sol);border-radius:6px 10px 10px 6px;background:#fff8e1;font-size:14px}
+.row+.q,.aviso+.q,.aviso+.row{margin-top:10px}
 .cred{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:11px;font-weight:600;color:var(--mut);text-align:center}
 .cred img{height:18px;max-width:72px;object-fit:contain}
 .dots i{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--mut);animation:p 1s infinite}
@@ -105,7 +108,7 @@ input:focus{border-color:var(--cor);box-shadow:0 0 0 3px #0b5d7a22}
   <footer>
     <div id="chips"></div>
     <form id="f"><input id="q" placeholder="Digite sua dúvida ou escolha uma opção" autocomplete="off"><button class="send" aria-label="Enviar">➤</button></form>
-    <div class="cred"><img id="sigLogo" alt="SIG-EDU" hidden><span>Desenvolvido por SIG-EDU com tecnologia Claude</span></div>
+    <div class="cred"><img id="sigLogo" alt="SIG-EDU" hidden><span>Desenvolvido por SIG-EDU com tecnologia Claude.ia</span></div>
   </footer>
 </div>
 
@@ -209,35 +212,47 @@ const R={
       return `<a class="soc${img||(i&&[...i].length<=3)?'':' t'}" href="${esc(u)}" target="_blank" rel="noopener" title="${esc(dom)}">${ic}</a>`;
     }).join('')+'</div>';
   },
-  turmas:async n=>{
-    abaT=n;const t=await turmas(n),ano=new Date().getFullYear();
-    if(!t.length)return `Ainda não há turmas cadastradas para ${ano}.`;
-    return `Qual atividade você procura? Escolha o núcleo e a atividade (turmas de ${ano}):`+
-      porNucleo(t).map(([n,l])=>`<div class="nuc">${esc(n)}</div><select class="sel" data-nuc="${esc(n)}" aria-label="Atividades de ${esc(n)}"><option value="" disabled selected>Escolha a atividade</option><option value="*">Todas deste núcleo</option>`+[...new Set(l.map(x=>x.mod))].sort(ord).map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')+`</select>`).join('');
-  }
+  turmas:async n=>{const a=await anosDisp(n);return painelTurmas(n,anoPadrao(a),a)}
 };
 
-/* Turmas do ano corrente; mesma turma em vários dias vira um único cartão */
-async function turmas(n){
-  const ano=new Date().getFullYear(),m=new Map();
-  const rows=await aba(n);
-  rows.forEach(r=>{
-    if(parseInt(String(r[10]).replace(/\D/g,''))!==ano)return;
+/* Anos cadastrados na coluna K da aba de turmas */
+const anoDe=r=>parseInt(String(r[10]).replace(/\D/g,''));
+async function anosDisp(n){
+  const rows=await aba(n),a=[...new Set(rows.map(anoDe).filter(y=>y>=2000&&y<=2100))].sort((x,y)=>y-x);
+  if(!a.length)throw erro(`Li ${rows.length} linhas da aba "${esc(n)}", mas não encontrei nenhum ano na coluna K. Valores encontrados lá: ${esc([...new Set(rows.map(r=>String(r[10]).trim()))].slice(0,5).join(', '))}.`);
+  return a;
+}
+/* Ano mostrado primeiro: o atual; se ainda não houver turmas dele (ex.: janeiro), o ano anterior mais recente */
+const anoPadrao=a=>{const h=new Date().getFullYear();return a.includes(h)?h:(a.find(y=>y<h)??a[a.length-1])};
+/* Turmas de um ano; mesma turma em vários dias vira um único cartão */
+async function turmas(n,ano){
+  const m=new Map();
+  (await aba(n)).forEach(r=>{
+    if(anoDe(r)!==ano)return;
     const id=((r[0]||'')+(r[1]||'')).trim();
     if(!m.has(id))m.set(id,{id,mod:(r[2]||'').trim(),nuc:(r[4]||'').trim()||'Outros',fx:r[3],prof:r[5],hor:[]});
     m.get(id).hor.push(`${r[8]}: ${r[9]}`);
   });
-  if(!m.size)throw erro(`Li ${rows.length} linhas da aba "${esc(n)}", mas nenhuma com o ano ${ano} na coluna K. Valores encontrados lá: ${esc([...new Set(rows.map(r=>String(r[10]).trim()))].slice(0,5).join(', '))}.`);
   return[...m.values()];
+}
+/* Tela de Atividades: aviso (se for ano anterior), botões de ano (se houver mais de um) e escolha de núcleo/atividade */
+async function painelTurmas(n,ano,anos){
+  abaT=n;anos=anos||await anosDisp(n);
+  const t=await turmas(n,ano),h=new Date().getFullYear();
+  if(!t.length)return `Ainda não há turmas cadastradas para ${ano}.`;
+  const aviso=ano<h&&!anos.includes(h)?`<div class="aviso">As turmas de ${h} ainda não foram cadastradas. Estas são as de ${ano} e podem ter mudado.</div>`:'';
+  const btn=anos.length>1?'<div class="row">'+[...anos].sort().map(y=>`<button class="chip${y==ano?' on':''}" data-ano="${y}">📅 ${y}</button>`).join('')+'</div>':'';
+  return aviso+btn+`<div class="q">Qual atividade você procura? Escolha o núcleo e a atividade (turmas de ${ano}):</div>`+
+    porNucleo(t).map(([n,l])=>`<div class="nuc">${esc(n)}</div><select class="sel" data-nuc="${esc(n)}" data-ano="${ano}" aria-label="Atividades de ${esc(n)}"><option value="" disabled selected>Escolha a atividade</option><option value="*">Todas deste núcleo</option>`+[...new Set(l.map(x=>x.mod))].sort(ord).map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')+`</select>`).join('');
 }
 const ord=(a,b)=>String(a).localeCompare(String(b),'pt-BR',{sensitivity:'base',numeric:true});
 const porNucleo=t=>{const g=new Map();t.forEach(x=>{if(!g.has(x.nuc))g.set(x.nuc,[]);g.get(x.nuc).push(x)});return[...g.entries()].sort((a,b)=>ord(a[0],b[0]))};
-async function mostrarTurmas(mod,nuc){
-  msg(esc(mod?(nuc?`${mod} (${nuc})`:mod):(nuc?`Todas de ${nuc}`:'Ver todas')),'user');
+async function mostrarTurmas(mod,nuc,ano=new Date().getFullYear()){
+  msg(esc((mod?(nuc?`${mod} (${nuc})`:mod):(nuc?`Todas de ${nuc}`:'Ver todas'))+` · ${ano}`),'user');
   await bot(async()=>{
-    const t=(await turmas(abaT)).filter(x=>(!mod||x.mod==mod)&&(!nuc||x.nuc==nuc));
+    const t=(await turmas(abaT,ano)).filter(x=>(!mod||x.mod==mod)&&(!nuc||x.nuc==nuc));
     if(!t.length)return 'Não encontrei turmas para essa atividade.';
-    return `Encontrei ${t.length} turma(s):`+porNucleo(t).map(([n,l])=>`<div class="nuc">${esc(n)}</div>`+
+    return `Encontrei ${t.length} turma(s) de ${ano}:`+porNucleo(t).map(([n,l])=>`<div class="nuc">${esc(n)}</div>`+
       l.sort((a,b)=>ord(a.mod,b.mod)||ord(a.id,b.id)).map(x=>`<div class="card"><h4>${esc(x.id)}</h4><p>${esc(x.mod)}</p><p>🎂 Faixa etária: ${esc(x.fx)}</p><p>👩‍🏫 Professor(a): ${esc(x.prof)}</p><p>🕒 ${x.hor.map(esc).join('<br>')}</p></div>`).join('')).join('');
   });
 }
@@ -252,13 +267,14 @@ async function perguntar(texto,tab,rot){
 /* ===== EVENTOS ===== */
 document.addEventListener('click',e=>{
   const c=e.target.closest('.chip');if(!c)return;
-  if('mod' in c.dataset)mostrarTurmas(c.dataset.mod,c.dataset.nuc);
+  if(c.dataset.ano){const y=+c.dataset.ano;msg('📅 '+y,'user');bot(()=>painelTurmas(abaT,y))}
+  else if('mod' in c.dataset)mostrarTurmas(c.dataset.mod,c.dataset.nuc);
   else if(c.dataset.tab)perguntar(c.dataset.lb||c.textContent,c.dataset.tab,c.dataset.lb);
 });
 document.addEventListener('change',e=>{
   const x=e.target.closest('.sel');if(!x||!x.value)return;
   const v=x.value;x.selectedIndex=0;
-  mostrarTurmas(v=='*'?'':v,x.dataset.nuc);
+  mostrarTurmas(v=='*'?'':v,x.dataset.nuc,+x.dataset.ano);
 });
 $('#f').onsubmit=e=>{
   e.preventDefault();const i=$('#q'),v=i.value.trim();if(!v)return;i.value='';

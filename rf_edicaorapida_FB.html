@@ -53,7 +53,10 @@
       .chip-flag.on { background: #d3e3fd; color: #0b57d0; border-color: #0b57d0; }
       #tabelaCriancas.editando { min-width: 1150px; }    
     
-    
+    .sel-turma { border: 1px solid #dadce0; background: #f8fafd; border-radius: 8px; font-size: 12px; font-weight: 600; padding: 4px 6px; min-width: 120px; cursor: pointer; }
+    .sel-turma:hover { border-color: #0b57d0; }
+    .sel-turma.sem { color: #b3261e; border-color: #f2b8b5; }
+    .sel-turma.salvo { border-color: #146c2e; background: #e6f4ea; }
     
     </style>
 </head>
@@ -85,8 +88,18 @@
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <select id="fltIdade" class="form-select filtro-sel" onchange="filtrarTabela()"><option value="">Todas as idades</option></select>
             <select id="fltTurma" class="form-select filtro-sel" onchange="filtrarTabela()"><option value="">Todas as turmas</option></select>
+            <button class="btn btn-outline-primary btn-sm" style="border-radius: 50px;" onclick="selecionarTodosFiltrados(true)">Selecionar todos os filtrados</button>
             <button class="btn btn-link btn-sm text-decoration-none" onclick="limparFiltros()">Limpar filtros</button>
             <span id="lbl-filtro" class="text-muted" style="font-size: 12px;"></span>
+            
+            <div id="barraLote" class="alert alert-primary py-2 align-items-center flex-wrap gap-2" style="display: none; font-size: 13px; border-radius: 12px;">
+                <b id="lblSel">0 selecionadas</b>
+                <span>→ mover para a turma:</span>
+                <select id="selTurmaLote" class="form-select form-select-sm" style="width: auto;"></select>
+                <button class="btn btn-sm btn-primary" style="border-radius: 50px;" onclick="moverSelecionados()">Mover</button>
+                <button class="btn btn-sm btn-link text-decoration-none" onclick="selecionarTodosFiltrados(false)">Limpar seleção</button>
+            </div>
+            
         </div>
         <div id="dicaEdicao" class="alert alert-success py-2 d-none" style="font-size: 12px; border-radius: 12px;">
             ✏️ Edição rápida ligada: altere direto na tabela e tecle <b>Enter</b> ou <b>Tab</b> para salvar. Os botões Inclusão, Dieta etc. mudam com um clique.
@@ -319,23 +332,32 @@ function renderizarTabela() {
     popularFiltros();
     const lista = obterListaFiltrada();
     document.getElementById('lbl-filtro').innerText = lista.length !== dadosGlobais.length ? `Mostrando ${lista.length} de ${dadosGlobais.length}` : '';
+    atualizarBarraLote();
     const tbody = document.getElementById('tbodyCriancas');
     if (lista.length === 0) {
         tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted">Nenhuma criança encontrada.</td></tr>`;
         return;
     }
+    const turmas = listaDeTurmas();
     const inp = (c, k, cls = '', tipo = 'text', ph = '') =>
         `<input type="${tipo}" class="cel-edit ${cls}" value="${esc(c[k] ?? '')}" placeholder="${ph}" onchange="editarCampo('${c.id}','${k}',this)">`;
+    const chk = c => `<input type="checkbox" class="form-check-input me-2" ${selecionados.has(c.id) ? 'checked' : ''} onchange="toggleSel('${c.id}', this.checked)">`;
+    const selTurma = c => {
+        const t = chaveTurma(c);
+        return `<select class="sel-turma ${t === '__SEM__' ? 'sem' : ''}" onchange="mudarTurma('${c.id}', this)">
+            <option value="__SEM__" ${t === '__SEM__' ? 'selected' : ''}>— sem turma —</option>
+            ${turmas.map(x => `<option value="${esc(x)}" ${x === t ? 'selected' : ''}>${esc(x)}</option>`).join('')}
+            <option value="__NOVA__">➕ Nova turma…</option></select>`;
+    };
 
     tbody.innerHTML = lista.map(c => {
         const abr = infoAbrigo(c);
-        const turma = (c.turma && c.turma !== '-') ? c.turma : '';
         let cols;
         if (modoEdicao) {
             cols = `
-                <td>${inp(c, 'nome_crianca', 'fw-bold text-uppercase')}</td>
+                <td><div class="d-flex align-items-center">${chk(c)}${inp(c, 'nome_crianca', 'fw-bold text-uppercase')}</div></td>
                 <td class="text-center">${inp(c, 'idade', 'w-idade', 'number')}</td>
-                <td class="text-center"><input type="text" list="listaTurmas" class="cel-edit w-turma" value="${esc(turma)}" onchange="editarCampo('${c.id}','turma',this)"></td>
+                <td class="text-center">${selTurma(c)}</td>
                 <td>${inp(c, 'resp', 'text-uppercase', 'text', 'Responsável')}<div class="mt-1">${inp(c, 'tel', '', 'text', 'Telefone')}</div></td>
                 <td>${FLAGS.map(([k, rot]) => `<span class="chip-flag ${c[k] === 'SIM' ? 'on' : ''}" onclick="toggleFlag('${c.id}','${k}')">${rot}</span>`).join('')}
                     <input type="text" class="cel-edit text-uppercase" value="${esc(abr.tem ? (abr.nome || 'SIM') : '')}" placeholder="🏠 Abrigo (vazio = comunidade)" onchange="editarCampo('${c.id}','abrigo',this)"></td>`;
@@ -344,9 +366,9 @@ function renderizarTabela() {
             if (abr.tem) tags += `<span class="tag-info text-danger border-danger">🏠 Abrigo${abr.nome ? ': ' + esc(abr.nome) : ''}</span>`;
             if (!tags) tags = `<span class="text-muted" style="font-size: 11px;">Padrão</span>`;
             cols = `
-                <td class="fw-bold" style="color: #0b57d0;">${esc(c.nome_crianca)}</td>
+                <td class="fw-bold" style="color: #0b57d0;">${chk(c)}${esc(c.nome_crianca)}</td>
                 <td class="text-center fw-bold text-muted">${esc(c.idade)}</td>
-                <td class="text-center"><span class="badge bg-light text-dark border">${esc(c.turma || '-')}</span></td>
+                <td class="text-center">${selTurma(c)}</td>
                 <td><div style="font-weight: 600; color: #1f1f1f;">${esc(c.resp || 'Sem Resp.')}</div>
                     <div style="font-size: 11px; color: #747775;">${esc(c.tel || 'Sem Contato')}</div></td>
                 <td>${tags}</td>`;
@@ -737,7 +759,105 @@ window.toggleFlag = async function(id, k) {
         toast('error', 'Falha ao salvar no Firebase.');
     }
 };
-      
+
+// ============================================================
+// 🔁 TROCA DE TURMA: por linha (dropdown) e em lote (seleção)
+// ============================================================
+const selecionados = new Set();
+
+function listaDeTurmas() {
+    return [...new Set(dadosGlobais.map(chaveTurma))].filter(t => t !== '__SEM__')
+        .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+}
+
+async function pedirNovaTurma() {
+    const r = await Swal.fire({ title: 'Nome da nova turma', input: 'text', showCancelButton: true, confirmButtonText: 'Usar', cancelButtonText: 'Cancelar' });
+    return (r.isConfirmed && r.value && r.value.trim()) ? r.value.trim().toUpperCase() : null;
+}
+
+function atualizarBarraLote() {
+    const n = selecionados.size;
+    document.getElementById('barraLote').style.display = n ? 'flex' : 'none';
+    document.getElementById('lblSel').innerText = `${n} ${n === 1 ? 'selecionada' : 'selecionadas'}`;
+    const sel = document.getElementById('selTurmaLote');
+    const v = sel.value;
+    sel.innerHTML = `<option value="" disabled selected>Escolha a turma…</option>`
+        + listaDeTurmas().map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
+        + `<option value="__SEM__">(sem turma)</option><option value="__NOVA__">➕ Nova turma…</option>`;
+    if (v) sel.value = v;
+}
+
+window.toggleSel = function(id, marcado) {
+    if (marcado) selecionados.add(id); else selecionados.delete(id);
+    atualizarBarraLote();
+};
+
+window.selecionarTodosFiltrados = function(sim) {
+    if (sim) obterListaFiltrada().forEach(c => selecionados.add(c.id)); else selecionados.clear();
+    renderizarTabela();
+};
+
+window.mudarTurma = async function(id, el) {
+    const c = dadosGlobais.find(x => x.id === id);
+    if (!c) return;
+    let v = el.value;
+    if (v === '__NOVA__') {
+        v = await pedirNovaTurma();
+        if (v === null) { renderizarTabela(); return; }
+    }
+    if (v === '__SEM__') v = '';
+    const antigo = c.turma;
+    c.turma = v;
+    try {
+        await updateDoc(doc(db, "rf_inscricoes", id), { turma: v });
+        if (el.value === '__NOVA__' || !listaDeTurmas().includes(v)) { renderizarTabela(); return; }
+        el.classList.toggle('sem', v === '');
+        el.classList.add('salvo');
+        setTimeout(() => el.classList.remove('salvo'), 1200);
+        popularFiltros();
+    } catch (e) {
+        console.error(e);
+        c.turma = antigo;
+        renderizarTabela();
+        toast('error', 'Falha ao salvar a turma.');
+    }
+};
+
+window.moverSelecionados = async function() {
+    const ids = [...selecionados].filter(id => dadosGlobais.some(c => c.id === id));
+    if (ids.length === 0) return;
+    let destino = document.getElementById('selTurmaLote').value;
+    if (!destino) { toast('warning', 'Escolha a turma de destino.'); return; }
+    if (destino === '__NOVA__') {
+        destino = await pedirNovaTurma();
+        if (destino === null) return;
+    }
+    if (destino === '__SEM__') destino = '';
+
+    const conf = await Swal.fire({
+        title: 'Mover crianças?',
+        html: `Mover <b>${ids.length}</b> ${ids.length === 1 ? 'criança' : 'crianças'} para <b>${esc(destino || 'SEM TURMA')}</b>?`,
+        icon: 'question', showCancelButton: true, confirmButtonText: 'Sim, mover', cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
+    Swal.fire({ title: 'Movendo...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    const res = await Promise.allSettled(ids.map(id => updateDoc(doc(db, "rf_inscricoes", id), { turma: destino })));
+    let ok = 0;
+    res.forEach((r, i) => {
+        if (r.status !== 'fulfilled') return;
+        ok++;
+        const c = dadosGlobais.find(x => x.id === ids[i]);
+        if (c) c.turma = destino;
+        selecionados.delete(ids[i]);
+    });
+    renderizarTabela();
+    const falhas = ids.length - ok;
+    Swal.fire(falhas ? 'Atenção' : 'Pronto!',
+        falhas ? `${ok} movidas e ${falhas} falharam (continuam selecionadas).` : `${ok} ${ok === 1 ? 'criança movida' : 'crianças movidas'} para ${destino || 'sem turma'}.`,
+        falhas ? 'warning' : 'success');
+};
+        
     </script>
 </body>
 </html>

@@ -82,6 +82,8 @@ form{display:flex;gap:8px}
 input{flex:1;min-width:0;border:1.5px solid #cfdce4;border-radius:999px;padding:10px 16px;font:inherit;font-size:16px;outline:0}
 input:focus{border-color:var(--cor);box-shadow:0 0 0 3px #0b5d7a22}
 .send{border:0;background:var(--cor);color:#fff;border-radius:50%;width:44px;height:44px;font-size:18px;cursor:pointer}
+.cred{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:11px;font-weight:600;color:var(--mut);text-align:center}
+.cred img{height:18px;max-width:72px;object-fit:contain}
 .dots i{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--mut);animation:p 1s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes p{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}
@@ -103,6 +105,7 @@ input:focus{border-color:var(--cor);box-shadow:0 0 0 3px #0b5d7a22}
   <footer>
     <div id="chips"></div>
     <form id="f"><input id="q" placeholder="Digite sua dúvida ou escolha uma opção" autocomplete="off"><button class="send" aria-label="Enviar">➤</button></form>
+    <div class="cred"><img id="sigLogo" alt="SIG-EDU" hidden><span>Desenvolvido por SIG-EDU com tecnologia Claude.ia</span></div>
   </footer>
 </div>
 
@@ -114,13 +117,13 @@ const CFG={
   nomeBot:'Marina, a Assistente Virtual do CEU CAMINHO DO MAR',
   escola:'CEU CAMINHO DO MAR',
   avatar:'MARINA AVATAR.png',   // arquivo do avatar, na mesma pasta do index.html
-  logo:'/images/logo_branco_sem_fundo.png',        // arquivo do logotipo  /images/logo_branco_sem_fundo.png
+  logo:'/images/logo_branco_sem_fundo.png',        // arquivo do logotipo
   marca:'/images/logo_branco_sem_fundo.png',       // logotipo da marca d'água (centro do chat)
   marcaSilhueta:false   // true = marca d'água cinza clara (ideal para logotipo branco); false = usa as cores do arquivo
 };
 
 /* ===== UTILITÁRIOS ===== */
-const $=s=>document.querySelector(s),chat=$('#chat'),cache={};
+const $=s=>document.querySelector(s),chat=$('#chat'),cache={},cab={};
 let faq=[];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -157,7 +160,8 @@ async function aba(nome){
   if(cache[nome])return cache[nome];
   const u=`https://docs.google.com/spreadsheets/d/${CFG.sheetId}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(nome)}`;
   const r=await fetch(u);if(!r.ok)throw erro(ERRO);
-  const rows=csv(await r.text()).slice(1).filter(l=>l.some(x=>x.trim()));
+  const all=csv(await r.text());cab[nome]=all[0]||[];   // cab = linha 1 (cabeçalho) da aba
+  const rows=all.slice(1).filter(l=>l.some(x=>x.trim()));
   if(!rows.length)throw erro(`Não encontrei dados na aba "${esc(nome)}". Confira se o nome é idêntico ao da planilha e se há linhas abaixo do cabeçalho.`);
   return cache[nome]=rows;
 }
@@ -274,6 +278,9 @@ $('#f').onsubmit=e=>{
     try{
       faq=(await aba(CFG.abaFaq)).filter(r=>r[0]&&r[1]);
       $('#chips').innerHTML=faq.map(chip).join('');
+      /* Logotipo do rodapé: caminho na célula E1 da aba FAQ */
+      const p=((cab[CFG.abaFaq]||[])[4]||'').trim(),g=$('#sigLogo');
+      if(p){g.onload=()=>g.hidden=false;g.onerror=()=>g.remove();g.src=imgUrl(p)}else g.remove();
     }catch(e){return ERRO}
     return `Olá! 👋 Eu sou a ${esc(CFG.nomeBot)} do ${esc(CFG.escola)}. Escolha uma opção abaixo ou digite sua dúvida.`;
   });

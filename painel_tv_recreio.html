@@ -39,8 +39,18 @@
              font-weight: 900; font-size: clamp(20px, 3.6vh, 46px); padding: 1.4vh 2.6vw; border-radius: 80px;
              box-shadow: 0 10px 40px rgba(11,42,60,.3); transition: transform .5s; }
     #aviso.on { transform: translate(-50%, 0); }
+
+    /* Tela de mensagem: o conteúdo fica dentro de UM bloco (> div), assim o texto não se espalha em colunas */
     #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
-           padding: 5vw; background: #f3faff; font-size: 3.2vh; line-height: 1.6; font-weight: 700; z-index: 9; }
+           padding: 5vw; background: #f3faff; font-size: clamp(18px, 3.2vh, 40px); line-height: 1.6; font-weight: 700; z-index: 9; }
+    #msg > div { max-width: 90vw; }
+    #msg p + p { margin-top: 1.5vh; }
+    #msg form { margin-top: 3vh; display: flex; gap: 1.2vw; justify-content: center; flex-wrap: wrap; }
+    #msg input { font: inherit; width: 16ch; padding: 1vh 1.2vw; text-align: center; color: var(--tinta);
+                 border: 3px solid var(--linha); border-radius: 14px; background: #fff; }
+    #msg input:focus { outline: none; border-color: var(--agua); }
+    #msg button { font: inherit; font-weight: 900; padding: 1vh 2vw; border: 0; border-radius: 14px;
+                  background: var(--agua); color: #fff; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -64,9 +74,17 @@
     import { db } from './firebase_config.js';
     import { collection, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.11.1/firebase-firestore.js";
 
-    // ⚙️ UNIDADE: abra a página com ?unidade=NUMERO no final do endereço, ou preencha aqui.
-    const ID_UNIDADE_FIXO = "";
-    const ceuId = new URLSearchParams(location.search).get('unidade') || ID_UNIDADE_FIXO || localStorage.getItem('sig_id_unidade') || "";
+    // ⚙️ UNIDADE: preencha aqui o número da unidade para o painel abrir em QUALQUER computador,
+    // ou abra a página com ?unidade=NUMERO no final do endereço.
+    const ID_UNIDADE_FIXO = "700039";
+
+    // O número também fica guardado no navegador (localStorage), mas alguns navegadores bloqueiam isso: por isso o try/catch.
+    const lerSalvo = () => { try { return localStorage.getItem('sig_id_unidade') || ''; } catch { return ''; } };
+    const salvar   = v  => { try { localStorage.setItem('sig_id_unidade', v); } catch {} };
+
+    const daUrl = (new URLSearchParams(location.search).get('unidade') || '').trim();
+    if (daUrl) salvar(daUrl); // quem abriu com ?unidade=... não precisa repetir na próxima vez
+    const ceuId = daUrl || ID_UNIDADE_FIXO || lerSalvo();
 
     const $ = id => document.getElementById(id);
     const fonte = () => Math.max(14, Math.round(innerHeight / 50));
@@ -162,13 +180,25 @@
     }
 
     const status = on => { $('st').textContent = on ? 'Ao vivo' : 'Reconectando…'; $('st').className = 'live' + (on ? '' : ' off'); };
-    const mensagem = html => { $('msg').innerHTML = html; $('msg').style.display = 'flex'; };
+    // O conteúdo vai dentro de um <div> único: sem isso, cada pedaço de texto virava uma coluna solta
+    const mensagem = html => { $('msg').innerHTML = '<div>' + html + '</div>'; $('msg').style.display = 'flex'; };
     const relogio = () => { $('rel').textContent = new Date().toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); };
     relogio(); setInterval(relogio, 20000);
 
     // 🔴 TEMPO REAL: o Firebase avisa sozinho a cada nova criança, sem precisar recarregar
     if (!ceuId) {
-      mensagem('Unidade não definida.<br>Abra esta página com <b>?unidade=NÚMERO</b> no final do endereço<br>ou preencha <b>ID_UNIDADE_FIXO</b> no código.');
+      mensagem(
+        '<p>Unidade não definida.</p>' +
+        '<p>Digite o número da unidade para abrir o painel neste computador:</p>' +
+        '<form id="fu"><input id="iu" inputmode="numeric" autocomplete="off" placeholder="Nº da unidade" required>' +
+        '<button type="submit">Abrir painel</button></form>'
+      );
+      $('iu').focus();
+      $('fu').addEventListener('submit', e => {
+        e.preventDefault();
+        const v = $('iu').value.trim();
+        if (v) location.href = location.pathname + '?unidade=' + encodeURIComponent(v);
+      });
     } else {
       // ADMIN (999999) e SME (000000) veem todas as unidades; as demais veem só a própria
       const q = (ceuId === '000000' || ceuId === '999999')
@@ -192,8 +222,8 @@
       }, erro => {
         console.error(erro);
         mensagem(erro.code === 'permission-denied'
-          ? 'Sem permissão para ler os dados.<br>Verifique as regras do Firestore.'
-          : 'Falha na conexão com o banco de dados.');
+          ? '<p>Sem permissão para ler os dados.</p><p>Verifique as regras do Firestore.</p>'
+          : '<p>Falha na conexão com o banco de dados.</p>');
       });
     }
 

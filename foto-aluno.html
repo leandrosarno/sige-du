@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foto do aluno para a carteirinha</title>
+<style>
+:root{--ink:#1b2430;--muted:#5d6b7c;--line:#cfd8e3;--bg:#e9eef4;--panel:#fff;--blue:#1d5bb8;--blue-d:#164a97;--ok:#17703a;--ok-bg:#e3f4ea;--err:#a6261c;--err-bg:#fbe7e5;--warn-bg:#fff3d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,Arial,sans-serif}
+header{background:var(--blue);color:#fff;padding:14px 22px}
+header h1{margin:0;font-size:1.3rem;font-weight:600}
+header p{margin:2px 0 0;font-size:.9rem;opacity:.9}
+main{max-width:940px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:minmax(250px,340px) 1fr;gap:22px;align-items:start}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+.frame{position:relative;width:100%;aspect-ratio:3/4;background:#10161e;border:3px solid var(--ink);overflow:hidden}
+.frame video,.frame canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame canvas{display:none}
+.guia{position:absolute;left:23%;right:23%;top:9%;height:56%;border:2px dashed rgba(255,255,255,.65);border-radius:50%;pointer-events:none}
+.frame.fixa .guia{display:none}
+.panel{background:var(--panel);border:1px solid var(--line);padding:18px;display:grid;gap:16px}
+.bloco{display:grid;gap:6px}
+.bloco>label,.bloco>strong{font-weight:600}
+.pasta{padding:10px 12px;border:1px solid var(--line);background:#f6f8fb;font-size:.92rem;word-break:break-word}
+.pasta.ok{background:var(--ok-bg);border-color:#9fd1b3}
+.pasta.aviso{background:var(--warn-bg);border-color:#e6c875}
+.pasta small{display:block;color:var(--muted);margin-top:2px}
+input[type=text],select{width:100%;font:inherit;padding:10px 12px;border:1px solid #98a7b8;background:#fff;color:var(--ink)}
+input[type=text]{font-size:1.15rem}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #7fb0ff;outline-offset:1px}
+.ajuste{display:grid;grid-template-columns:90px 1fr 52px;align-items:center;gap:8px;font-size:.95rem}
+.ajuste output{text-align:right;color:var(--muted)}
+input[type=range]{width:100%}
+.botoes{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-weight:600;padding:11px 18px;border:1px solid var(--blue);background:#fff;color:var(--blue);cursor:pointer}
+button:hover{background:#eef4fd}
+button.principal{background:var(--blue);color:#fff}
+button.principal:hover{background:var(--blue-d)}
+button.salvar{background:var(--ok);border-color:var(--ok);color:#fff}
+button.salvar:hover{background:#125c2f}
+button[hidden]{display:none}
+.msg{min-height:1.5em;padding:0;font-weight:600}
+.msg.ok{color:var(--ok)}
+.msg.erro{color:var(--err)}
+.aviso-nav{padding:10px 12px;background:var(--err-bg);color:var(--err);font-size:.92rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>Foto do aluno para a carteirinha</h1>
+  <p>A foto sai no formato 3x4 e é gravada direto na pasta compartilhada.</p>
+</header>
+
+<main>
+  <div class="frame" id="frame">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="guia"></div>
+  </div>
+
+  <section class="panel">
+    <div class="aviso-nav" id="avisoNav" hidden>Este navegador não consegue gravar em uma pasta. Abra esta página no Chrome ou no Edge. Por enquanto, as fotos serão baixadas.</div>
+
+    <div class="bloco">
+      <strong>Pasta das fotos</strong>
+      <div class="pasta aviso" id="pasta">Nenhuma pasta escolhida.</div>
+      <div class="botoes"><button type="button" id="btnPasta">Escolher pasta</button></div>
+      <small style="color:var(--muted)">Pasta recomendada: C:\Users\Public\Pictures\FotosAlunos</small>
+    </div>
+
+    <div class="bloco">
+      <label for="pront">Prontuário do aluno</label>
+      <input type="text" id="pront" autocomplete="off" placeholder="Ex.: 12345">
+    </div>
+
+    <div class="bloco">
+      <strong>Ajuste da foto</strong>
+      <div class="ajuste"><label for="bri">Brilho</label><input type="range" id="bri" min="60" max="180" value="110"><output id="briV">110%</output></div>
+      <div class="ajuste"><label for="con">Contraste</label><input type="range" id="con" min="80" max="150" value="105"><output id="conV">105%</output></div>
+    </div>
+
+    <div class="bloco" id="blocoCam" hidden>
+      <label for="cam">Câmera</label>
+      <select id="cam"></select>
+    </div>
+
+    <div class="botoes">
+      <button type="button" class="principal" id="btnFoto">Tirar foto</button>
+      <button type="button" class="salvar" id="btnSalvar" hidden>Salvar foto</button>
+      <button type="button" id="btnRefazer" hidden>Tirar de novo</button>
+    </div>
+    <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('canvas'), frame = $('frame');
+const raw = document.createElement('canvas');
+raw.width = 600; raw.height = 800;          // 3x4
+const temFS = 'showDirectoryPicker' in window;
+let stream = null, dirHandle = null, fotoTirada = false;
+
+function dizer(texto, tipo) { $('msg').textContent = texto; $('msg').className = 'msg ' + (tipo || ''); }
+
+/* ---------- memória da pasta (IndexedDB) ---------- */
+function abrirDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('fotos-alunos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function lerDB(k) {
+  const db = await abrirDB();
+  return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function gravarDB(k, v) {
+  const db = await abrirDB();
+  return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+}
+
+/* ---------- pasta ---------- */
+function mostrarPasta(permissao) {
+  const el = $('pasta');
+  if (!dirHandle) { el.className = 'pasta aviso'; el.textContent = 'Nenhuma pasta escolhida. Clique em “Escolher pasta”.'; return; }
+  if (permissao === 'granted') {
+    el.className = 'pasta ok';
+    el.innerHTML = 'Gravando em: <b></b>';
+    el.querySelector('b').textContent = dirHandle.name;
+  } else {
+    el.className = 'pasta aviso';
+    el.innerHTML = 'Pasta lembrada: <b></b><small>O navegador vai pedir permissão na hora de salvar. Clique em “Permitir”.</small>';
+    el.querySelector('b').textContent = dirHandle.name;
+  }
+}
+async function restaurarPasta() {
+  if (!temFS) { $('avisoNav').hidden = false; $('btnPasta').hidden = true; $('pasta').textContent = 'As fotos serão baixadas pelo navegador.'; return; }
+  try {
+    const h = await lerDB('dir');
+    if (h) { dirHandle = h; mostrarPasta(await h.queryPermission({ mode: 'readwrite' })); return; }
+  } catch (e) { /* sem pasta lembrada */ }
+  mostrarPasta();
+}
+async function escolherPasta() {
+  try {
+    const h = await window.showDirectoryPicker({ id: 'fotos-alunos', mode: 'readwrite', startIn: 'pictures' });
+    dirHandle = h;
+    await gravarDB('dir', h);
+    mostrarPasta('granted');
+    dizer('Pasta definida.', 'ok');
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    dizer('O navegador não aceitou essa pasta. Crie uma subpasta (por exemplo, FotosAlunos) dentro de Pictures e escolha ela.', 'erro');
+  }
+}
+async function garantirPermissao() {
+  const o = { mode: 'readwrite' };
+  if (await dirHandle.queryPermission(o) === 'granted') return true;
+  return (await dirHandle.requestPermission(o)) === 'granted';
+}
+
+/* ---------- câmera ---------- */
+async function iniciarCamera(deviceId) {
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const sel = $('cam');
+    sel.innerHTML = '';
+    cams.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('Câmera ' + (i + 1)); sel.appendChild(o); });
+    sel.value = stream.getVideoTracks()[0].getSettings().deviceId || '';
+    $('blocoCam').hidden = cams.length < 2;
+  } catch (e) {
+    dizer('Não foi possível abrir a câmera. Confira se ela está conectada e se o navegador tem permissão para usá-la.', 'erro');
+  }
+}
+
+/* ---------- ajuste e captura ---------- */
+function filtro() { return 'brightness(' + $('bri').value + '%) contrast(' + $('con').value + '%)'; }
+function aplicarAjuste() {
+  $('briV').textContent = $('bri').value + '%';
+  $('conV').textContent = $('con').value + '%';
+  video.style.filter = filtro();
+  if (fotoTirada) desenhar();
+  try { localStorage.setItem('fa_ajuste', JSON.stringify({ b: $('bri').value, c: $('con').value })); } catch (e) { /* sem armazenamento */ }
+}
+function desenhar() {
+  canvas.width = 600; canvas.height = 800;
+  const ctx = canvas.getContext('2d');
+  ctx.filter = filtro();
+  ctx.drawImage(raw, 0, 0);
+}
+function modoFoto(tirada) {
+  fotoTirada = tirada;
+  canvas.style.display = tirada ? 'block' : 'none';
+  frame.classList.toggle('fixa', tirada);
+  $('btnFoto').hidden = tirada;
+  $('btnSalvar').hidden = !tirada;
+  $('btnRefazer').hidden = !tirada;
+}
+function tirarFoto() {
+  if (!stream || !video.videoWidth) { dizer('A câmera ainda não está pronta.', 'erro'); return; }
+  const vw = video.videoWidth, vh = video.videoHeight, r = 3 / 4;
+  let sw = vw, sh = vh;
+  if (vw / vh > r) sw = vh * r; else sh = vw / r;
+  raw.getContext('2d').drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, 600, 800);
+  desenhar();
+  modoFoto(true);
+  dizer('Confira a foto e clique em “Salvar foto”.');
+}
+
+/* ---------- salvar ---------- */
+function nomeDoArquivo() {
+  const n = $('pront').value.trim().replace(/[\\\/:*?"<>|]+/g, '').replace(/\s+/g, '_');
+  return n ? n + '.jpg' : null;
+}
+async function salvar() {
+  const nome = nomeDoArquivo();
+  if (!nome) { dizer('Digite o prontuário do aluno antes de salvar.', 'erro'); $('pront').focus(); return; }
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
+  try {
+    if (temFS) {
+      if (!dirHandle) { dizer('Escolha primeiro a pasta onde as fotos serão gravadas.', 'erro'); return; }
+      if (!(await garantirPermissao())) { dizer('Sem permissão para gravar na pasta. Clique em “Escolher pasta” e tente de novo.', 'erro'); return; }
+      mostrarPasta('granted');
+      let existe = true;
+      try { await dirHandle.getFileHandle(nome); } catch (e) { existe = false; }
+      if (existe && !confirm('Já existe a foto ' + nome + '. Deseja substituir?')) return;
+      const fh = await dirHandle.getFileHandle(nome, { create: true });
+      const w = await fh.createWritable();
+      await w.write(blob);
+      await w.close();
+      dizer('Foto salva: ' + dirHandle.name + '\\' + nome, 'ok');
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      dizer('Foto baixada: ' + nome, 'ok');
+    }
+    $('pront').value = '';
+    modoFoto(false);
+    $('pront').focus();
+  } catch (e) {
+    dizer('Não foi possível salvar a foto: ' + e.message, 'erro');
+  }
+}
+
+/* ---------- início ---------- */
+$('btnPasta').addEventListener('click', escolherPasta);
+$('btnFoto').addEventListener('click', tirarFoto);
+$('btnSalvar').addEventListener('click', salvar);
+$('btnRefazer').addEventListener('click', () => { modoFoto(false); dizer(''); });
+$('bri').addEventListener('input', aplicarAjuste);
+$('con').addEventListener('input', aplicarAjuste);
+$('cam').addEventListener('change', e => iniciarCamera(e.target.value));
+$('pront').addEventListener('keydown', e => { if (e.key === 'Enter' && !fotoTirada) tirarFoto(); });
+
+try {
+  const s = JSON.parse(localStorage.getItem('fa_ajuste') || 'null');
+  if (s) { $('bri').value = s.b; $('con').value = s.c; }
+} catch (e) { /* usa o padrão */ }
+aplicarAjuste();
+restaurarPasta();
+iniciarCamera();
+</script>
+</body>
+</html>

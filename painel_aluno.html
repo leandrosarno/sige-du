@@ -9,6 +9,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- Biblioteca que gera o QR Code -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Bibliotecas da cópia digital (imagem e PDF) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <style>
         body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding-bottom: 40px; overflow-x: hidden; }
         
@@ -65,6 +68,25 @@
         .cv-qr:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
         .cv-qr-box img, .cv-qr-box canvas { width: 70px !important; height: 70px !important; display: block; }
         .cv-qr-box canvas { display: none !important; }
+        
+        /* BOTÕES DA CÓPIA DIGITAL (PDF / IMAGEM) */
+        .copia-acoes { display: none; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 4px 0 8px 0; }
+
+        /* CÓPIA DIGITAL: cartão claro, próprio para imprimir (fica fora da tela, só serve para gerar a imagem) */
+        .copia-palco { position: fixed; left: -10000px; top: 0; }
+        .cp-card { width: 380px; height: 240px; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden; position: relative; box-sizing: border-box; color: #1e293b; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .cp-topo { height: 54px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; color: #fff; }
+        .cp-escola { font-size: 14px; font-weight: 900; line-height: 1.1; text-transform: uppercase; }
+        .cp-sub { font-size: 9px; opacity: 0.9; }
+        .cp-tipo { font-size: 11px; font-weight: 800; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.55); padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
+        .cp-corpo { display: flex; gap: 12px; padding: 14px 14px 0 14px; }
+        .cp-foto { width: 80px; height: 106px; border-radius: 8px; object-fit: cover; border: 1px solid #cbd5e1; background: #e2e8f0; flex-shrink: 0; }
+        .cp-dados { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+        .cp-label { font-size: 8px; text-transform: uppercase; letter-spacing: 1px; color: #64748b; font-weight: 700; }
+        .cp-nome { font-size: 13px; font-weight: 800; text-transform: uppercase; line-height: 1.15; overflow-wrap: anywhere; }
+        .cp-pront { font-size: 20px; font-weight: 900; letter-spacing: 1px; overflow-wrap: anywhere; }
+        .cp-qr { width: 100px; height: 100px; flex-shrink: 0; }
+        .cp-rodape { position: absolute; left: 14px; right: 14px; bottom: 9px; font-size: 8.5px; line-height: 1.3; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 5px; }
         
         /* Relógio Anti-Fraude */
         .cv-live-clock { font-size: 10px; font-family: monospace; background: rgba(0,0,0,0.4); padding: 4px 8px; border-radius: 20px; display: flex; align-items: center; gap: 5px; animation: pulse 1.5s infinite; border: 1px solid rgba(255,255,255,0.2);}
@@ -131,6 +153,10 @@
         <p class="text-muted small text-center" id="dicaCarrossel" style="display: none;">
             <i class="fas fa-arrows-alt-h me-1"></i> Deslize para o lado para ver outros acessos
         </p>
+        <div class="copia-acoes" id="areaAcoesCopia">
+            <button type="button" class="btn btn-outline-primary btn-sm fw-bold" onclick="baixarPdfCarteirinha()"><i class="fas fa-file-pdf me-2"></i>Baixar PDF para imprimir</button>
+            <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="salvarImagemCarteirinha()"><i class="fas fa-image me-2"></i>Salvar imagem</button>
+        </div>
 
         <!-- SEÇÃO: Turmas e Atividades -->
         <h5 class="fw-bold mt-5 mb-3 text-secondary"><i class="fas fa-running me-2"></i>Minhas Turmas e Atividades</h5>
@@ -191,6 +217,7 @@
             montarCarteirinhasVirtuais();
             montarCardsMatriculas();
             montarMuralAvisos();
+            mostrarAcoesCopia();
             iniciarRelogioAntiFraude();
         };
 
@@ -363,6 +390,231 @@
                     });
                 }
             });
+        }
+
+        // --- CÓPIA DIGITAL DA CARTEIRINHA (PDF para imprimir e imagem para a catraca) ---
+        // Frase extra opcional no rodapé da cópia (ex.: regra de uso na catraca). Deixe vazio para não mostrar.
+        const TEXTO_COPIA_RODAPE = "";
+
+        const DEF_CARTEIRINHAS = [
+            { chave: 'usoGeral',  titulo: 'USO GERAL',      cor1: '#0d6efd', cor2: '#6f42c1', arquivo: 'uso-geral' },
+            { chave: 'raiaLivre', titulo: 'RAIA LIVRE',     cor1: '#0dcaf0', cor2: '#055160', arquivo: 'raia-livre' },
+            { chave: 'academia',  titulo: 'ACADEMIA LIVRE', cor1: '#fd7e14', cor2: '#854000', arquivo: 'academia-livre' }
+        ];
+
+        function carteirinhasAtivas() {
+            const c = alunoLogado.carteirinhas || {};
+            return DEF_CARTEIRINHAS.filter(d => c[d.chave]);
+        }
+
+        function mostrarAcoesCopia() {
+            if (carteirinhasAtivas().length > 0) {
+                document.getElementById('areaAcoesCopia').style.display = "flex";
+            }
+        }
+
+        function esc(texto) {
+            return String(texto).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+
+        // Converte a foto em data URL (só assim ela entra na imagem/PDF). Devolve null se não der.
+        function fotoParaDataUrl(src) {
+            return new Promise(resolve => {
+                if (!src) return resolve(null);
+                if (String(src).startsWith('data:')) return resolve(src);
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = () => {
+                    try {
+                        const maxLado = 600;
+                        const fator = Math.min(1, maxLado / Math.max(img.naturalWidth, img.naturalHeight));
+                        const c = document.createElement('canvas');
+                        c.width = Math.round(img.naturalWidth * fator);
+                        c.height = Math.round(img.naturalHeight * fator);
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        resolve(c.toDataURL('image/jpeg', 0.92));
+                    } catch (e) { resolve(null); }
+                };
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+        }
+
+        function qrParaDataUrl(texto) {
+            const tmp = document.createElement('div');
+            new QRCode(tmp, { text: texto, width: 300, height: 300, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+            const cv = tmp.querySelector('canvas');
+            return cv ? cv.toDataURL('image/png') : null;
+        }
+
+        function criarCartaoCopia(def, d) {
+            const el = document.createElement('div');
+            el.className = 'cp-card';
+            el.innerHTML = `
+                <div class="cp-topo" style="background: linear-gradient(135deg, ${def.cor1}, ${def.cor2});">
+                    <div>
+                        <div class="cp-escola">CEU Caminho do Mar</div>
+                        <div class="cp-sub">Identificação Digital Oficial</div>
+                    </div>
+                    <div class="cp-tipo">${esc(def.titulo)}</div>
+                </div>
+                <div class="cp-corpo">
+                    <img class="cp-foto" src="${d.foto}">
+                    <div class="cp-dados">
+                        <div>
+                            <div class="cp-label">Nome</div>
+                            <div class="cp-nome">${esc(d.nome)}</div>
+                        </div>
+                        <div>
+                            <div class="cp-label">Prontuário</div>
+                            <div class="cp-pront">${esc(d.prontuario || "Pendente")}</div>
+                        </div>
+                    </div>
+                    ${d.qr ? `<img class="cp-qr" src="${d.qr}">` : ""}
+                </div>
+                <div class="cp-rodape">Cópia digital emitida em ${esc(d.emissao)}.${TEXTO_COPIA_RODAPE ? " " + esc(TEXTO_COPIA_RODAPE) : ""}</div>
+            `;
+            return el;
+        }
+
+        function bibliotecasCopiaOk() {
+            const ok = typeof html2canvas !== "undefined" && window.jspdf && typeof QRCode !== "undefined";
+            if (!ok) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Não foi possível gerar agora',
+                    text: 'Verifique sua conexão com a internet, atualize a página e tente de novo.',
+                    confirmButtonColor: '#0d6efd'
+                });
+            }
+            return ok;
+        }
+
+        function mostrarCarregando(titulo) {
+            Swal.fire({ title: titulo, allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+        }
+
+        // Monta um cartão claro por carteirinha ativa e transforma cada um em imagem (canvas)
+        async function gerarCanvasesCopia() {
+            const ativas = carteirinhasAtivas();
+            const prontuario = String(alunoLogado.prontuario || "").trim();
+            const fotoUrl = await fotoParaDataUrl(alunoLogado.foto || "");
+            const qrUrl = prontuario ? qrParaDataUrl(prontuario) : null;
+            const agora = new Date();
+            const emissao = agora.toLocaleDateString('pt-BR') + " às " + agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+            const palco = document.createElement('div');
+            palco.className = 'copia-palco';
+            document.body.appendChild(palco);
+
+            const resultados = [];
+            try {
+                for (const def of ativas) {
+                    const el = criarCartaoCopia(def, {
+                        nome: abreviarNome(alunoLogado.nome),
+                        prontuario: prontuario,
+                        foto: fotoUrl || FOTO_PADRAO,
+                        qr: qrUrl,
+                        emissao: emissao
+                    });
+                    palco.appendChild(el);
+                    const canvas = await html2canvas(el, { scale: 3, backgroundColor: '#ffffff', useCORS: true, logging: false });
+                    resultados.push({ def: def, canvas: canvas });
+                }
+            } finally {
+                palco.remove();
+            }
+            return { resultados: resultados, emissao: emissao, semFoto: !fotoUrl, semQr: !qrUrl };
+        }
+
+        function avisoSemFoto(r) {
+            return r.semFoto ? `<p class="small text-danger mt-2 mb-0">Não foi possível incluir sua foto. Procure a secretaria para atualizar seu cadastro.</p>` : "";
+        }
+
+        // --- PDF PARA IMPRIMIR (cartões em tamanho real, com linha de recorte) ---
+        async function baixarPdfCarteirinha() {
+            if (!bibliotecasCopiaOk()) return;
+            mostrarCarregando('Gerando o PDF...');
+            try {
+                const r = await gerarCanvasesCopia();
+                if (r.resultados.length === 0) { Swal.close(); return; }
+
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const largPag = 210;
+                const cw = 85.6, ch = 54;          // tamanho de um cartão comum (85,6 x 54 mm)
+                const x = (largPag - cw) / 2;
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(15);
+                doc.setTextColor(30, 41, 59);
+                doc.text('CEU Caminho do Mar', largPag / 2, 20, { align: 'center' });
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(10);
+                doc.setTextColor(100, 116, 139);
+                doc.text('Cópia digital da carteirinha', largPag / 2, 27, { align: 'center' });
+
+                r.resultados.forEach((item, i) => {
+                    const y = 42 + i * (ch + 14);
+                    doc.addImage(item.canvas.toDataURL('image/png'), 'PNG', x, y, cw, ch, undefined, 'FAST');
+                    doc.setDrawColor(148, 163, 184);
+                    doc.setLineWidth(0.3);
+                    doc.setLineDash([1.5, 1.5], 0);
+                    doc.rect(x - 3, y - 3, cw + 6, ch + 6);
+                    doc.setLineDash([]);
+                });
+
+                doc.setFontSize(9);
+                doc.setTextColor(100, 116, 139);
+                let linhas = ['Recorte na linha pontilhada. Cópia digital emitida em ' + r.emissao + '.'];
+                if (TEXTO_COPIA_RODAPE) linhas.push(TEXTO_COPIA_RODAPE);
+                doc.text(doc.splitTextToSize(linhas.join(' '), 150), largPag / 2, 255, { align: 'center' });
+
+                const nomeArquivo = 'carteirinha-' + (String(alunoLogado.prontuario || 'aluno').replace(/[^\w-]/g, '') || 'aluno') + '.pdf';
+                doc.save(nomeArquivo);
+
+                Swal.fire({
+                    icon: r.semFoto ? 'warning' : 'success',
+                    title: 'PDF gerado!',
+                    html: 'Procure o arquivo na pasta de downloads do seu aparelho.' + avisoSemFoto(r),
+                    confirmButtonColor: '#0d6efd'
+                });
+            } catch (e) {
+                console.error(e);
+                Swal.fire({ icon: 'error', title: 'Não foi possível gerar o PDF', text: 'Atualize a página e tente novamente.', confirmButtonColor: '#0d6efd' });
+            }
+        }
+
+        // --- IMAGEM PARA MOSTRAR NA CATRACA (fica na galeria do celular) ---
+        async function salvarImagemCarteirinha() {
+            if (!bibliotecasCopiaOk()) return;
+            mostrarCarregando('Gerando a imagem...');
+            try {
+                const r = await gerarCanvasesCopia();
+                if (r.resultados.length === 0) { Swal.close(); return; }
+
+                const blocos = r.resultados.map(item => {
+                    const url = item.canvas.toDataURL('image/png');
+                    return `
+                        <div style="margin-bottom: 18px;">
+                            <img src="${url}" alt="Carteirinha ${esc(item.def.titulo)}" style="max-width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+                            <div class="mt-2">
+                                <a class="btn btn-primary btn-sm fw-bold" href="${url}" download="carteirinha-${item.def.arquivo}.png"><i class="fas fa-download me-2"></i>Baixar imagem</a>
+                            </div>
+                        </div>`;
+                }).join('');
+
+                Swal.fire({
+                    title: 'Sua carteirinha',
+                    width: 480,
+                    html: `<p class="small text-muted">Salve na galeria do celular para mostrar na catraca. Se o botão não baixar, segure o dedo sobre a imagem e escolha "Salvar".</p>${blocos}${avisoSemFoto(r)}`,
+                    confirmButtonText: 'Fechar',
+                    confirmButtonColor: '#0d6efd'
+                });
+            } catch (e) {
+                console.error(e);
+                Swal.fire({ icon: 'error', title: 'Não foi possível gerar a imagem', text: 'Atualize a página e tente novamente.', confirmButtonColor: '#0d6efd' });
+            }
         }
 
         function iniciarRelogioAntiFraude() {

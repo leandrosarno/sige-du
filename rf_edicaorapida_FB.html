@@ -57,6 +57,7 @@
     .sel-turma:hover { border-color: #0b57d0; }
     .sel-turma.sem { color: #b3261e; border-color: #f2b8b5; }
     .sel-turma.salvo { border-color: #146c2e; background: #e6f4ea; }
+    .filtro-sel.ativo { background-color: #d3e3fd; color: #0b57d0; font-weight: 600; }
     
     </style>
 </head>
@@ -88,6 +89,14 @@
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <select id="fltIdade" class="form-select filtro-sel" onchange="filtrarTabela()"><option value="">Todas as idades</option></select>
             <select id="fltTurma" class="form-select filtro-sel" onchange="filtrarTabela()"><option value="">Todas as turmas</option></select>
+            <div class="w-100"></div>
+                <select id="fltInclusao" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">♿ Inclusão: todos</option><option value="SIM">♿ Inclusão: SIM</option><option value="NAO">♿ Inclusão: NÃO</option></select>
+                <select id="fltPiscina" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">🏊 Piscina: todos</option><option value="SIM">🏊 Piscina: SIM</option><option value="NAO">🏊 Piscina: NÃO</option></select>
+                <select id="fltSozinho" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">🚶 Vai sozinho: todos</option><option value="SIM">🚶 Vai sozinho: SIM</option><option value="NAO">🚶 Vai sozinho: NÃO</option></select>
+                <select id="fltDieta" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">🥗 Dieta: todos</option><option value="SIM">🥗 Dieta: SIM</option><option value="NAO">🥗 Dieta: NÃO</option></select>
+                <select id="fltRestImg" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">📷 Rest. imagem: todos</option><option value="SIM">📷 Rest. imagem: SIM</option><option value="NAO">📷 Rest. imagem: NÃO</option></select>
+                <select id="fltAbrigo" class="form-select filtro-sel" style="min-width:150px" onchange="filtrarTabela()"><option value="">🏠 Abrigo: todos</option></select>
+            <div class="w-100"></div>
             <button class="btn btn-outline-primary btn-sm" style="border-radius: 50px;" onclick="selecionarTodosFiltrados(true)">Selecionar todos os filtrados</button>
             <button class="btn btn-link btn-sm text-decoration-none" onclick="limparFiltros()">Limpar filtros</button>
             <span id="lbl-filtro" class="text-muted" style="font-size: 12px;"></span>
@@ -150,7 +159,7 @@
 
                     <div class="form-check mt-4">
                         <input class="form-check-input" type="checkbox" id="imp_filtro" checked onchange="atualizarOpcoesImpressao()">
-                        <label class="form-check-label" for="imp_filtro" style="font-size: 13px;">Respeitar a busca atual (se houver texto no campo de busca)</label>
+                        <label class="form-check-label" for="imp_filtro" style="font-size: 13px;">Respeitar a busca e os filtros atuais</label>
                     </div>
                     <div class="form-check mt-2">
                         <input class="form-check-input" type="checkbox" id="imp_quebra" disabled>
@@ -331,6 +340,7 @@ function infoAbrigo(c) {
 function renderizarTabela() {
     popularFiltros();
     const lista = obterListaFiltrada();
+        document.querySelectorAll('.filtro-sel').forEach(s => s.classList.toggle('ativo', !!s.value));
     document.getElementById('lbl-filtro').innerText = lista.length !== dadosGlobais.length ? `Mostrando ${lista.length} de ${dadosGlobais.length}` : '';
     atualizarBarraLote();
     const tbody = document.getElementById('tbodyCriancas');
@@ -676,7 +686,19 @@ function obterListaFiltrada() {
     return dadosGlobais.filter(c => {
         if (idade && String(c.idade ?? '').trim() !== idade) return false;
         if (turma && chaveTurma(c) !== turma) return false;
-        if (texto && !((c.nome_crianca || '').toLowerCase().includes(texto) || (c.resp || '').toLowerCase().includes(texto))) return false;
+        for (const [idSel, campo] of [['fltInclusao', 'inclusao'], ['fltPiscina', 'piscina'], ['fltSozinho', 'sozinho'], ['fltDieta', 'dieta_especial'], ['fltRestImg', 'restricao_imagem']]) {
+            const f = document.getElementById(idSel).value;
+            if (f === 'SIM' && c[campo] !== 'SIM') return false;
+            if (f === 'NAO' && c[campo] === 'SIM') return false;
+        }
+        const fa = document.getElementById('fltAbrigo').value;
+        if (fa) {
+            const abr = infoAbrigo(c);
+            if (fa === '__QUALQUER__' && !abr.tem) return false;
+            if (fa === '__COMUNIDADE__' && abr.tem) return false;
+            if (!fa.startsWith('__') && (!abr.tem || abr.nome.toUpperCase() !== fa)) return false;
+        }
+      if (texto && !((c.nome_crianca || '').toLowerCase().includes(texto) || (c.resp || '').toLowerCase().includes(texto))) return false;
         return true;
     });
 }
@@ -699,11 +721,30 @@ function popularFiltros() {
     selI.innerHTML = `<option value="">Todas as idades</option>` + idadesOrd.map(i => `<option value="${esc(i)}">${esc(i)} ${i === '1' ? 'ano' : 'anos'} (${idades.get(i)})</option>`).join('');
     selT.innerHTML = `<option value="">Todas as turmas</option>` + turmasOrd.map(t => `<option value="${esc(t)}">${t === '__SEM__' ? 'Sem turma' : esc(t)} (${turmas.get(t)})</option>`).join('');
     selI.value = vI; selT.value = vT;
+    const selA = document.getElementById('fltAbrigo');
+    const vA = selA.value;
+    const abrigos = new Map();
+    let comAbrigo = 0;
+    dadosGlobais.forEach(c => {
+        const a = infoAbrigo(c);
+        if (!a.tem) return;
+        comAbrigo++;
+        if (a.nome) { const n = a.nome.toUpperCase(); abrigos.set(n, (abrigos.get(n) || 0) + 1); }
+    });
+    const nomesAbr = [...abrigos.keys()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    selA.innerHTML = `<option value="">🏠 Abrigo: todos</option>`
+        + `<option value="__QUALQUER__">🏠 Qualquer abrigo (${comAbrigo})</option>`
+        + `<option value="__COMUNIDADE__">🏘️ Comunidade, sem abrigo (${dadosGlobais.length - comAbrigo})</option>`
+        + nomesAbr.map(n => `<option value="${esc(n)}">🏠 ${esc(n)} (${abrigos.get(n)})</option>`).join('');
+    selA.value = vA;
+
+
+    
     document.getElementById('listaTurmas').innerHTML = turmasOrd.filter(t => t !== '__SEM__').map(t => `<option value="${esc(t)}">`).join('');
 }
 
 window.limparFiltros = function() {
-    ['iptBusca', 'fltIdade', 'fltTurma'].forEach(id => document.getElementById(id).value = '');
+    ['iptBusca', 'fltIdade', 'fltTurma', 'fltInclusao', 'fltPiscina', 'fltSozinho', 'fltDieta', 'fltRestImg', 'fltAbrigo'].forEach(id => document.getElementById(id).value = '');
     renderizarTabela();
 };
 

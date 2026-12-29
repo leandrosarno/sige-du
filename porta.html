@@ -49,7 +49,7 @@ input{width:min(100%,320px);padding:14px;border-radius:14px;border:2px solid var
   <input id="chave" type="password" placeholder="Senha da tela"><button class="pri" id="go">Iniciar</button></div>
 
 <script>
-const API='COLE_AQUI_A_URL_DO_APP_DA_WEB';   // termina com /exec
+const API='https://script.google.com/macros/s/AKfycbwKts8WbT02uwYqZ-Ihtv6H-fCazTx9AWh4nz2yfLxeGLR4zET6aAx3YgkhdTaRZHr9/exec';   // termina com /exec
 const $=s=>document.querySelector(s), video=$('video'), cv=document.createElement('canvas'), cx=cv.getContext('2d',{willReadFrequently:true});
 let chave='',num='',ocupado=false,ligado=false,temLogo=false,ultimo='',quando=0;
 try{chave=localStorage.getItem('ap_chave')||''}catch(e){}
